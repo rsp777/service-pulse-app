@@ -13,11 +13,76 @@
 
 'use strict';
 
+// Refresh only persisted health fields; do not reload services or reset open forms.
+let hostInventoryVersion = 0;
+let hostStatusTimer = null;
+let hostStatusRequest = null;
+let hostPollingGeneration = 0;
+
+async function refreshHostStatuses(generation = hostPollingGeneration) {
+    const version = hostInventoryVersion;
+    const controller = new AbortController();
+    hostStatusRequest?.abort();
+    hostStatusRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+        const hosts = unwrap(await apiRequest(API.servers.list, { silent: true, signal: controller.signal }));
+        if (version !== hostInventoryVersion || generation !== hostPollingGeneration || controller.signal.aborted
+                || !Array.isArray(hosts)) return;
+        for (const host of hosts) {
+            const current = state.servers.find(s => s.id === host.id);
+            if (current) {
+                current.status = host.status;
+                current.lastHealthChecked = host.lastHealthChecked;
+            }
+        }
+        renderServersTable();
+        if (state.selectedServer) renderSelectedServerMeta(state.selectedServer);
+        updateDashboardStats();
+    } catch { /* Keep the last persisted status during transient HTTP failures. */ }
+    finally {
+        clearTimeout(timeout);
+        if (hostStatusRequest === controller) hostStatusRequest = null;
+    }
+}
+
+function startHostStatusPolling() {
+    clearTimeout(hostStatusTimer);
+    hostStatusRequest?.abort();
+    const generation = ++hostPollingGeneration;
+    async function poll() {
+        await refreshHostStatuses(generation);
+        if (generation === hostPollingGeneration) hostStatusTimer = setTimeout(poll, 10000);
+    }
+    hostStatusTimer = setTimeout(poll, 10000);
+}
+
+window.addEventListener('pagehide', () => {
+    ++hostPollingGeneration;
+    clearTimeout(hostStatusTimer);
+    hostStatusRequest?.abort();
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted) startHostStatusPolling();
+});
+
+function renderSelectedServerMeta(server) {
+    if ($('selected-meta')) {
+        $('selected-meta').innerHTML =
+            `IP: <strong>${escapeHtml(server.ipAddress || 'N/A')}</strong> &middot; ` +
+            `OS: <strong>${escapeHtml(server.osType || 'Linux')}</strong> &middot; ` +
+            `Status: <span class="status ${(server.status || '').toLowerCase()}">` +
+            `<span class="pulse-dot"></span>${escapeHtml(server.status || 'UNKNOWN')}</span>`;
+    }
+}
+
 // ── Data Loading ──────────────────────────────────────────────────────────
 
 async function loadServers() {
+    ++hostInventoryVersion;
     try {
         state.servers = unwrap(await apiRequest(API.servers.list, { silent: true })) || [];
+        ++hostInventoryVersion;
         renderServerSelectDropdowns();
         renderServersTable();
         updateDashboardStats();
@@ -140,13 +205,7 @@ async function selectServer(id) {
     if ($('selected-title')) {
         $('selected-title').textContent = 'Active server';
     }
-    if ($('selected-meta')) {
-        $('selected-meta').innerHTML =
-            `IP: <strong>${escapeHtml(server.ipAddress || 'N/A')}</strong> · ` +
-            `OS: <strong>${escapeHtml(server.osType || 'Linux')}</strong> · ` +
-            `Status: <span class="status ${(server.status || '').toLowerCase()}">` +
-            `<span class="pulse-dot"></span>${escapeHtml(server.status || 'UNKNOWN')}</span>`;
-    }
+    renderSelectedServerMeta(server);
 
     try {
         const persisted = unwrap(await apiRequest(API.services.healthStatus(id), { silent: true })) || [];
