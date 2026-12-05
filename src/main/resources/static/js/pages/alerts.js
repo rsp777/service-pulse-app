@@ -198,31 +198,55 @@ function renderConditionTypes() {
 }
 
 async function loadConditionMappings(typeId, typeName) {
-    state.selectedConditionType = { id: typeId, name: typeName };
+    const version = ++state.conditionMappingsVersion;
+    state.selectedConditionType = { id: Number(typeId), name: typeName };
+    state.conditionMappings = [];
+    state.conditionMappingsLoading = true;
+    state.conditionMappingsError = '';
+    $('mapping-modal')?.classList.remove('active');
+    renderConditionMappings();
     try {
-        state.conditionMappings = await apiRequest(API.alerts.conditionTypes.mappings(typeId), { silent: true }) || [];
+        const mappings = unwrap(await apiRequest(API.alerts.conditionTypes.mappings(typeId), { silent: true })) || [];
+        if (version !== state.conditionMappingsVersion) return;
+        state.conditionMappings = mappings;
+        state.conditionMappingsLoading = false;
         renderConditionMappings();
     } catch (err) {
+        if (version !== state.conditionMappingsVersion) return;
+        state.conditionMappingsLoading = false;
+        state.conditionMappingsError = 'Mappings unavailable. Select this condition again to retry.';
+        renderConditionMappings();
         showNotice('Failed to load condition mappings: ' + err.message, true);
     }
 }
 
+function ownsConditionMappings(condition, version) {
+    return version === state.conditionMappingsVersion
+        && state.selectedConditionType?.id === condition.id
+        && !state.conditionMappingsLoading && !state.conditionMappingsError;
+}
+
 function renderConditionMappings() {
     const container = $('condition-mappings-container');
-    if (!container) return;
+    const condition = state.selectedConditionType;
+    if (!container || !condition) return;
+    const version = state.conditionMappingsVersion;
+    const mappings = state.conditionMappings;
 
     container.style.display = 'block';
     const titleEl = $('selected-condition-type-title');
-    if (titleEl) titleEl.textContent = `Mappings for: ${state.selectedConditionType.name}`;
+    if (titleEl) titleEl.textContent = `Mappings for: ${condition.name}`;
+    const addButton = $('add-condition-mapping-btn');
+    if (addButton) addButton.disabled = state.conditionMappingsLoading || Boolean(state.conditionMappingsError);
 
     const listContainer = $('condition-mappings-list');
-    const rows = state.conditionMappings.map((m) => `
+    const rows = mappings.map((m) => `
         <tr>
             <td><strong>${escapeHtml(m.conditionKey)}</strong></td>
             <td><code>${escapeHtml(m.conditionValue)}</code></td>
             <td>${escapeHtml(m.description || '')}</td>
             <td>
-                <button class="btn danger btn-sm" data-delete-mapping="${m.id}">Delete</button>
+                <button class="btn danger btn-sm" data-delete-mapping="${m.id}" data-mapping-condition="${condition.id}">Delete</button>
             </td>
         </tr>
     `);
@@ -231,17 +255,26 @@ function renderConditionMappings() {
         listContainer,
         ['Key', 'Value', 'Description', 'Action'],
         rows,
-        'No mappings for this type. Click "+ Add mapping" to add one.',
+        state.conditionMappingsLoading ? 'Loading mappings...'
+            : state.conditionMappingsError || 'No mappings for this type. Click "+ Add mapping" to add one.',
         {
             '[data-delete-mapping]': async (b) => {
-                if (!window.confirm('Delete this mapping?')) return;
+                if (b.disabled || !ownsConditionMappings(condition, version)) return;
                 const mappingId = Number(b.dataset.deleteMapping);
+                const mapping = mappings.find(m => Number(m.id) === mappingId);
+                if (!mapping || Number(b.dataset.mappingCondition) !== condition.id) return;
+                if (!window.confirm(`Delete mapping "${mapping.conditionKey}" from "${condition.name}"?`)) return;
+                if (!ownsConditionMappings(condition, version)) return;
+                b.disabled = true;
                 try {
                     await apiRequest(API.alerts.conditionMappings.byId(mappingId), { method: 'DELETE' });
-                    await loadConditionMappings(state.selectedConditionType.id, state.selectedConditionType.name);
-                    showNotice('Mapping deleted.');
+                    if (!ownsConditionMappings(condition, version)) return;
+                    await loadConditionMappings(condition.id, condition.name);
+                    showNotice(`Mapping deleted from "${condition.name}".`);
                 } catch (err) {
-                    showNotice(err.message, true);
+                    if (ownsConditionMappings(condition, version)) showNotice(err.message, true);
+                } finally {
+                    if (b.isConnected && ownsConditionMappings(condition, version)) b.disabled = false;
                 }
             },
         }
@@ -393,7 +426,7 @@ function initAlertsPage() {
 
     // Add Condition Mapping Modal
     $('add-condition-mapping-btn')?.addEventListener('click', () => {
-        if (!state.selectedConditionType) return;
+        if (!state.selectedConditionType || state.conditionMappingsLoading || state.conditionMappingsError) return;
         $('mapping-form').reset();
         $('mapping-modal').classList.add('active');
     });
