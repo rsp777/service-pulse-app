@@ -56,6 +56,7 @@ function renderServerSelectDropdowns() {
     populate('alert-server',        'Select Server');
     populate('event-log-server',    'Optional Server');
     populate('path-server',         'Select Server');
+    populateAlertServices();
 
     if ($('server-select') && state.selectedServer) {
         $('server-select').value = state.selectedServer.id;

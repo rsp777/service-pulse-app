@@ -47,6 +47,7 @@ import com.pawar.todo.amt.respository.ServiceRepository;
 @ContextConfiguration(classes = LifecycleHealthPersistenceTest.PersistenceConfiguration.class)
 class LifecycleHealthPersistenceTest {
     @Autowired private TestEntityManager entities;
+    @Autowired private ServiceRepository services;
     @Autowired private ServiceHealthStatusRepository health;
     @Autowired private ServiceHealthStatusService recorder;
     @Autowired private ServiceHealthStatusCache cache;
@@ -141,6 +142,16 @@ class LifecycleHealthPersistenceTest {
         assertThrows(ServiceHealthStatusOperationException.class, () -> recorder.recordLifecycleStatus(
                 hostB.getId(), Integer.MAX_VALUE, HealthCheckStatus.UP, "startService"));
         assertEquals(0, health.count());
+    }
+
+    @Test
+    void alertTargetQueryUsesTheActualHostServiceAssociation() {
+        hostA.setServices(new java.util.HashSet<>(java.util.Set.of(service)));
+        entities.flush();
+        entities.clear();
+        org.junit.jupiter.api.Assertions.assertTrue(services.existsByIdAndServersId(service.getId(), hostA.getId()));
+        org.junit.jupiter.api.Assertions.assertFalse(services.existsByIdAndServersId(service.getId(), hostB.getId()));
+        org.junit.jupiter.api.Assertions.assertFalse(services.existsByIdAndServersId(Integer.MAX_VALUE, hostA.getId()));
     }
 
     private Server host(String hostname) {

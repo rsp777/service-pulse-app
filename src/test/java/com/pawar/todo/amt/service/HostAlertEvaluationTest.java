@@ -16,6 +16,8 @@ import com.pawar.todo.amt.response.AlertConfigurationRequest;
 import com.pawar.todo.amt.response.HostMetricsResponse;
 import com.pawar.todo.amt.respository.AlertConfigurationRepository;
 import com.pawar.todo.amt.respository.AlertEventRepository;
+import com.pawar.todo.amt.respository.ServerRepository;
+import com.pawar.todo.amt.respository.ServiceRepository;
 
 // Issue #34: Host isolation, recovery, thresholds and legacy service-rule compatibility.
 class HostAlertEvaluationTest {
@@ -27,7 +29,9 @@ class HostAlertEvaluationTest {
     @BeforeEach void setup() {
         rules = mock(AlertConfigurationRepository.class);
         events = mock(AlertEventRepository.class);
-        service = new AlertConfigurationService(rules, events);
+        var servers = mock(ServerRepository.class);
+        when(servers.existsById(7)).thenReturn(true);
+        service = new AlertConfigurationService(rules, events, servers, mock(ServiceRepository.class), null);
         rule = new AlertConfiguration();
         rule.setId(10); rule.setName("Host down"); rule.setTargetType("SERVER");
         rule.setServerId(7); rule.setConditionType("SERVER_STATUS");

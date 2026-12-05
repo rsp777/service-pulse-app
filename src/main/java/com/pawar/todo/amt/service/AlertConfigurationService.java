@@ -14,6 +14,8 @@ import com.pawar.todo.amt.response.AlertConfigurationRequest;
 import com.pawar.todo.amt.response.HostMetricsResponse;
 import com.pawar.todo.amt.respository.AlertConfigurationRepository;
 import com.pawar.todo.amt.respository.AlertEventRepository;
+import com.pawar.todo.amt.respository.ServerRepository;
+import com.pawar.todo.amt.respository.ServiceRepository;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -25,17 +27,17 @@ public class AlertConfigurationService {
     private final AlertEventService alertEventService;
 
 
-    public AlertConfigurationService(AlertConfigurationRepository configurationRepository,
-            AlertEventRepository eventRepository) {
-        this(configurationRepository, eventRepository, null);
-    }
+    private final ServerRepository servers;
+    private final ServiceRepository services;
 
     @Autowired
     public AlertConfigurationService(AlertConfigurationRepository configurationRepository,
-            AlertEventRepository eventRepository,
+            AlertEventRepository eventRepository, ServerRepository servers, ServiceRepository services,
             @Autowired(required = false) AlertEventService alertEventService) {
         this.configurationRepository = configurationRepository;
         this.eventRepository = eventRepository;
+        this.servers = servers;
+        this.services = services;
         this.alertEventService = alertEventService;
     }
 
@@ -73,6 +75,7 @@ public class AlertConfigurationService {
     @Transactional
     public AlertConfiguration save(Integer id, AlertConfigurationRequest request) {
         validate(request);
+        validateTarget(request);
         AlertConfiguration alert = id == null ? new AlertConfiguration()
                 : configurationRepository.findById(id)
                         .orElseThrow(() -> new IllegalArgumentException("Alert not found: " + id));
@@ -217,6 +220,19 @@ public class AlertConfigurationService {
         double number = Double.parseDouble(value);
         if (!Double.isFinite(number)) throw new IllegalArgumentException("Threshold must be finite");
         return number;
+    }
+
+    private void validateTarget(AlertConfigurationRequest request) {
+        if (request.serverId() != null && (request.serverId() <= 0 || !servers.existsById(request.serverId())))
+            throw new IllegalArgumentException("Server target does not exist");
+        if ("SERVICE".equals(request.targetType())) {
+            if (!services.existsById(request.serviceId()))
+                throw new IllegalArgumentException("Service target does not exist");
+            if (request.serverId() != null && !services.existsByIdAndServersId(request.serviceId(), request.serverId()))
+                throw new IllegalArgumentException("Service is not registered on the selected server");
+        } else if (request.serviceId() != null) {
+            throw new IllegalArgumentException("Server alerts cannot have a service target");
+        }
     }
 
     private void validate(AlertConfigurationRequest request) {
