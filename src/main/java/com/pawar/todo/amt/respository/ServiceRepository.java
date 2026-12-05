@@ -21,5 +21,7 @@ public interface ServiceRepository extends JpaRepository<Service, Integer> {
 
 	boolean existsByServiceName(String serviceName);
 
+    boolean existsByIdAndServersId(Integer id, Integer serverId);
+
 
 }

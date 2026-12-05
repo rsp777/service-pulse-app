@@ -118,6 +118,7 @@ function renderAlertRules() {
             targetName = state.servers.find((s) => s.id === a.serverId)?.hostname || `Server #${a.serverId}`;
         } else {
             targetName = state.servers.flatMap((s) => s.services || []).find((svc) => svc.id === a.serviceId)?.serviceName || `Service #${a.serviceId}`;
+            targetName += a.serverId == null ? ' on all servers' : ` on ${state.servers.find(s => s.id === a.serverId)?.hostname || '#' + a.serverId}`;
         }
 
         return `
@@ -319,6 +320,40 @@ function renderConditionMappings() {
 
 // ── Modals & CRUD ──────────────────────────────────────────────────────────
 
+// A service can run on multiple hosts; retain that scope, including legacy all-host rules.
+function populateAlertServices(selectedValue = $('alert-service')?.value || '') {
+    const select = $('alert-service');
+    if (!select) return;
+    select.replaceChildren(new Option('Select a service and server', ''));
+    const globalServices = new Map();
+    for (const host of state.servers) {
+        for (const service of host.services || []) {
+            if (!Number.isInteger(service.id) || service.id <= 0) continue;
+            select.add(new Option(`${service.serviceName} on ${host.hostname || host.ipAddress}`, `${host.id}:${service.id}`));
+            globalServices.set(service.id, service);
+        }
+    }
+    for (const service of globalServices.values()) {
+        select.add(new Option(`${service.serviceName} on all servers`, `all:${service.id}`));
+    }
+    select.value = selectedValue;
+    if (!select.value) select.value = '';
+    select.options[0].text = globalServices.size ? 'Select a service and server' : 'No services registered';
+}
+
+function selectedAlertTarget() {
+    if ($('alert-target-type').value === 'SERVER') {
+        const serverId = Number($('alert-server').value);
+        return state.servers.some(s => s.id === serverId) ? { serverId, serviceId: null } : null;
+    }
+    const [scope, id] = $('alert-service').value.split(':');
+    const serviceId = Number(id);
+    if (!Number.isInteger(serviceId) || serviceId <= 0) return null;
+    const hosts = state.servers.filter(s => (scope === 'all' || s.id === Number(scope))
+        && s.services?.some(service => service.id === serviceId));
+    return hosts.length ? { serverId: scope === 'all' ? null : Number(scope), serviceId } : null;
+}
+
 function toggleAlertTargetFields() {
     const isServer = $('alert-target-type').value === 'SERVER';
     $('alert-server-group').style.display  = isServer ? 'block' : 'none';
@@ -347,6 +382,10 @@ function openAlertModal(id = null) {
     $('alert-form').reset();
     $('alert-id').value       = id || '';
     $('alert-enabled').checked = true;
+    populateAlertServices();
+    $('alert-server').value = state.selectedServer?.id || '';
+    const selectedService = state.selectedServer?.services?.[0];
+    $('alert-service').value = selectedService ? `${state.selectedServer.id}:${selectedService.id}` : '';
 
     if (id) {
         const alert = state.alerts.find((a) => a.id === id);
@@ -354,7 +393,7 @@ function openAlertModal(id = null) {
         $('alert-name').value            = alert.name            || '';
         $('alert-target-type').value     = alert.targetType      || 'SERVER';
         $('alert-server').value          = alert.serverId        || '';
-        $('alert-service').value         = alert.serviceId       || '';
+        $('alert-service').value         = alert.serviceId ? `${alert.serverId ?? 'all'}:${alert.serviceId}` : '';
         $('alert-condition-type').value  = alert.conditionType   || 'SERVICE_STATUS';
         $('alert-operator').value        = alert.operator        || 'EQUALS';
         $('alert-condition-value').value = alert.conditionValue  || '';
@@ -423,15 +462,14 @@ function initAlertsPage() {
     $('alert-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const id       = $('alert-id').value;
-        const isServer = $('alert-target-type').value === 'SERVER';
-        const targetId = Number($(isServer ? 'alert-server' : 'alert-service').value);
-        if (!targetId) return showNotice('Select a valid alert target.', true);
+        const target = selectedAlertTarget();
+        if (!target) return showNotice('Select a valid alert target.', true);
 
         const payload = {
             name:           $('alert-name').value.trim(),
             targetType:     $('alert-target-type').value,
-            serverId:       isServer ? Number($('alert-server').value) : null,
-            serviceId:      !isServer ? Number($('alert-service').value) : null,
+            serverId:       target.serverId,
+            serviceId:      target.serviceId,
             conditionType:  $('alert-condition-type').value,
             operator:       $('alert-operator').value,
             conditionValue: $('alert-condition-value').value.trim(),

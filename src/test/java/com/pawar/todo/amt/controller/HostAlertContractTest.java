@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import com.pawar.todo.amt.respository.AlertConfigurationRepository;
 import com.pawar.todo.amt.respository.AlertEventRepository;
+import com.pawar.todo.amt.respository.ServerRepository;
+import com.pawar.todo.amt.respository.ServiceRepository;
 import com.pawar.todo.amt.service.AlertConfigurationService;
 
 // Issue #34: Exercise JSON-to-rule persistence and rejected thresholds through Spring MVC.
@@ -15,8 +17,10 @@ class HostAlertContractTest {
     @Test void hostRuleIsAcceptedAndInvalidThresholdIsRejected() throws Exception {
         var rules = mock(AlertConfigurationRepository.class);
         when(rules.save(any())).thenAnswer(call -> call.getArgument(0));
+        var servers = mock(ServerRepository.class);
+        when(servers.existsById(7)).thenReturn(true);
         var mvc = MockMvcBuilders.standaloneSetup(new AlertConfigurationController(
-                new AlertConfigurationService(rules, mock(AlertEventRepository.class)))).build();
+                new AlertConfigurationService(rules, mock(AlertEventRepository.class), servers, mock(ServiceRepository.class), null))).build();
         mvc.perform(post("/api/alerts").contentType("application/json").content("""
                 {"name":"Host down","targetType":"SERVER","serverId":7,"conditionType":"SERVER_STATUS",
                  "operator":"EQUALS","conditionValue":"OFFLINE","enabled":true}
