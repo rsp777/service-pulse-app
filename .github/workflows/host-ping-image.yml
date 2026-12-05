@@ -1,0 +1,26 @@
+name: Host ping runtime smoke test
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - Dockerfile
+      - .github/workflows/host-ping-image.yml
+permissions:
+  contents: read
+jobs:
+  container-ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Package application
+        run: mvn -B -ntp -DskipTests package
+      - name: Build distroless runtime
+        run: docker build -t service-pulse-ping-smoke .
+      - name: Verify nonroot ICMP without added capabilities
+        run: docker run --rm --cap-drop=ALL --entrypoint /usr/bin/ping service-pulse-ping-smoke -n -c 1 -W 1 -w 2 127.0.0.1

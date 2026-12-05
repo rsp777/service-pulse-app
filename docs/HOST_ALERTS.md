@@ -18,7 +18,12 @@ HOST_PING_ATTEMPTS defaults to 2 (allowed 1..5). HOST_PING_TIMEOUT_MILLIS defaul
 to 1000 (allowed 100..10000). Linux uses iputils ping with numeric output, one
 packet per attempt, and a deadline rounded up to whole seconds. The application
 account needs ping installed and ICMP socket permission (for example the standard
-iputils package/capability). Windows uses a fixed PowerShell/.NET Ping probe and
+iputils package/capability). The Dockerfile supplies iputils ping and its runtime
+libraries in the existing distroless/nonroot image. Rebuild that image for this fix.
+The container's ping group range must allow its nonroot group to use ICMP datagram
+sockets; restricted hosts may need an operator-managed permission configuration.
+No extra Linux capabilities or privileged mode are enabled by this change.
+Windows uses a fixed PowerShell/.NET Ping probe and
 numeric IPStatus results, avoiding localized console parsing; PowerShell and .NET
 ICMP permission must be available to the application account. Other platforms are
 inconclusive. DNS/process startup gets a bounded two-second allowance per attempt;
