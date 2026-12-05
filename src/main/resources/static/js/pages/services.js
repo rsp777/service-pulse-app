@@ -30,16 +30,20 @@ async function loadAllServicesView() {
 
     const filterServerId = $('service-filter-server')?.value;
     const allServices = [];
+    // Registry rows belong to a host-service pair, independently of Dashboard selection.
+    const configurationsByHostService = new Map(allConfigs.map(config =>
+        [`${config.serverId}:${config.serviceId}`, config]
+    ));
 
     state.servers.forEach((server) => {
         if (filterServerId && String(server.id) !== filterServerId) return;
         (server.services || []).forEach((service) => {
-            const config = allConfigs.find((c) => c.serviceId === service.id && c.serverId === server.id);
+            const config = configurationsByHostService.get(`${server.id}:${service.id}`);
             allServices.push({
                 ...service,
                 server,
                 serviceType: config?.serviceType || service.serviceType || 'OTHER',
-                status: (state.healthStatuses && state.healthStatuses[service.id]) || config?.status || 'UNKNOWN',
+                status: config?.status || 'UNKNOWN',
                 healthCheckUrl: config?.healthCheckUrl || service.healthCheckUrl || '',
             });
         });
