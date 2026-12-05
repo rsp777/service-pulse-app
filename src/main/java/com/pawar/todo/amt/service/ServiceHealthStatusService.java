@@ -13,6 +13,9 @@ import com.pawar.todo.amt.exceptions.ResourceNotFoundException;
 import com.pawar.todo.amt.exceptions.ServiceHealthStatusOperationException;
 
 public interface ServiceHealthStatusService {
+	void recordLifecycleStatus(Integer serverId, Integer serviceId, HealthCheckStatus status, String source)
+			throws ServiceHealthStatusOperationException;
+
 	public ServiceHealthStatusResponseDto createServiceHealthStatus(
 			ServiceHealthStatusRequestDto serviceHealthStatusRequestDto) throws ServiceHealthStatusOperationException;
 
