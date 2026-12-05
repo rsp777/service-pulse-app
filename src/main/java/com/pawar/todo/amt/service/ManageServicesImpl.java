@@ -212,7 +212,9 @@ public class ManageServicesImpl implements ManageServices {
 	public String stopService(Integer serverId, Integer serviceId) throws ServerOperationException,
 			ServiceOperationException, IOException, ResourceNotFoundException, ServiceHealthStatusOperationException,
 			PathOperationException {
-
+		if (!runtimeFlag("service-management.enabled", serviceManagementEnabled)) {
+			return "Service management is disabled";
+		}
 		ServerResponseDto server = getServer(serverId);
 		ServiceResponseDto service = serviceService.findServiceById(serviceId)
 				.orElseThrow(() -> new ServiceOperationException("Service not found"));
@@ -311,6 +313,9 @@ public class ManageServicesImpl implements ManageServices {
 	public String startAllServices(Integer serverId)
 			throws ServerOperationException, IOException, PathOperationException,
 			ResourceNotFoundException, ServiceHealthStatusOperationException, InterruptedException, ExecutionException {
+		if (!runtimeFlag("service-management.enabled", serviceManagementEnabled)) {
+			return "Service management is disabled";
+		}
 		ServerResponseDto server = getServer(serverId);
 
 		log.info("Server: {}", server);
@@ -354,6 +359,9 @@ public class ManageServicesImpl implements ManageServices {
 	public String restartAllServices(Integer serverId)
 			throws ServerOperationException, IOException, PathOperationException,
 			ResourceNotFoundException, ServiceHealthStatusOperationException, InterruptedException, ExecutionException {
+		if (!runtimeFlag("service-management.enabled", serviceManagementEnabled)) {
+			return "Service management is disabled";
+		}
 		stopAllServices(serverId);
 		return startAllServices(serverId);
 	}
@@ -388,6 +396,10 @@ public class ManageServicesImpl implements ManageServices {
 			AtomicBoolean stopped)
 			throws IOException, PathOperationException, ResourceNotFoundException, ServerOperationException,
 			ServiceHealthStatusOperationException, InterruptedException, ExecutionException {
+		if (!runtimeFlag("service-management.enabled", serviceManagementEnabled)) {
+			lineConsumer.accept("Service management is disabled");
+			return;
+		}
 		String status = scriptName.startsWith("start") ? "UP" : "DOWN";
 		String command = startStopCommand(server, null, "SCRIPTS_HOME", scriptName);
 		log.info("Streaming command: {}", command);
