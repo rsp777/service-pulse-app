@@ -111,6 +111,7 @@ async function bootstrapApp() {
     await loadAlertsData();
     // Issue #34: Poll independently of subsequent page navigation.
     startNotificationPolling();
+    startHostStatusPolling();
 }
 
 // Kick off when DOM is ready
