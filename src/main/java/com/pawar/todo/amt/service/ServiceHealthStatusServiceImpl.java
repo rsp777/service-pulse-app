@@ -54,6 +54,7 @@ public class ServiceHealthStatusServiceImpl implements ServiceHealthStatusServic
 	private final static Logger logger = LoggerFactory.getLogger(ServiceHealthStatusServiceImpl.class.getName());
 
 	private final ServiceRepository serviceRepository;
+	private final ServerRepository serverRepository;
 	private final ServiceHealthStatusRepository serviceHealthStatusRepository;
 	private final ServerMapper serverMapper;
 	private final ServiceMapper serviceMapper;
@@ -69,8 +70,9 @@ public class ServiceHealthStatusServiceImpl implements ServiceHealthStatusServic
 			ScriptRepository scriptRepository, ServerMapper serverMapper, ServiceMapper serviceMapper,
 			ServiceHealthStatusMapper serviceHealthStatusMapper, PathMapper pathMapper, ScriptMapper scriptMapper,
 			ServerCache serverCache, ServiceCache serviceCache, ServiceHealthStatusCache serviceHealthStatusCache,
-			HealthCheckStatusConverter healthCheckStatusConverter) {
+			HealthCheckStatusConverter healthCheckStatusConverter, ServerRepository serverRepository) {
 		this.serviceRepository = serviceRepository;
+		this.serverRepository = serverRepository;
 		this.serviceHealthStatusRepository = serviceHealthStatusRepository;
 		this.serverMapper = serverMapper;
 		this.serviceMapper = serviceMapper;
@@ -78,6 +80,38 @@ public class ServiceHealthStatusServiceImpl implements ServiceHealthStatusServic
 		this.serviceCache = serviceCache;
 		this.serviceHealthStatusCache = serviceHealthStatusCache;
 		this.healthCheckStatusConverter = healthCheckStatusConverter;
+	}
+
+	@Override
+	@Transactional(rollbackFor = ServiceHealthStatusOperationException.class)
+	public void recordLifecycleStatus(Integer serverId, Integer serviceId, HealthCheckStatus status, String source)
+			throws ServiceHealthStatusOperationException {
+		try {
+			if (serverId == null || serviceId == null || status == null) {
+				throw new IllegalArgumentException("Server, service and status are required");
+			}
+			ServiceHealthStatus health = serviceHealthStatusRepository
+					.findByServiceIdAndServerId(serviceId, serverId).orElseGet(ServiceHealthStatus::new);
+			if (health.getId() == null) {
+				health.setServer(serverRepository.findById(serverId)
+						.orElseThrow(() -> new ResourceNotFoundException("Server not found: " + serverId)));
+				health.setService(serviceRepository.findById(serviceId)
+						.orElseThrow(() -> new ResourceNotFoundException("Service not found: " + serviceId)));
+				health.setCreatedSource(source);
+			}
+			health.setStatus(status);
+			health.setTimestamp(LocalDateTime.now());
+			health.setLastUpdatedDttm(LocalDateTime.now());
+			health.setLastUpdatedSource(source);
+			health.setResponseTime(null);
+			health.setErrorMessage(null);
+			ServiceHealthStatus saved = serviceHealthStatusRepository.save(health);
+			serviceHealthStatusCache.evict(saved.getId());
+		} catch (Exception exception) {
+			throw new ServiceHealthStatusOperationException(
+					"Failed to record lifecycle status for server " + serverId + " and service " + serviceId,
+					exception);
+		}
 	}
 
 	@Override

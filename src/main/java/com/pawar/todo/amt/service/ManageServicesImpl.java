@@ -26,9 +26,6 @@ import com.pawar.app.healthcheck.dto.PathResponseDto;
 import com.pawar.app.healthcheck.dto.ScriptResponseDto;
 import com.pawar.app.healthcheck.dto.ServerRequestDto;
 import com.pawar.app.healthcheck.dto.ServerResponseDto;
-import com.pawar.app.healthcheck.dto.ServiceHealthStatusRequestDto;
-import com.pawar.app.healthcheck.dto.ServiceHealthStatusResponseDto;
-import com.pawar.app.healthcheck.dto.ServiceRequestDto;
 import com.pawar.app.healthcheck.dto.ServiceResponseDto;
 import com.pawar.sop.http.service.HttpService;
 import com.pawar.todo.amt.constants.HealthCheckStatus;
@@ -41,8 +38,6 @@ import com.pawar.todo.amt.exceptions.ResourceNotFoundException;
 import com.pawar.todo.amt.exceptions.ServiceHealthStatusOperationException;
 import com.pawar.todo.amt.exceptions.ServiceOperationException;
 import com.pawar.todo.amt.mapper.ServerMapper;
-import com.pawar.todo.amt.mapper.ServiceHealthStatusMapper;
-import com.pawar.todo.amt.mapper.ServiceMapper;
 import com.pawar.todo.amt.model.Command;
 import com.pawar.todo.amt.model.Server;
 import com.pawar.todo.amt.model.ServiceHealthStatus;
@@ -67,8 +62,6 @@ public class ManageServicesImpl implements ManageServices {
 	private ServerService serverService;
 	private CommandService commandService;
 	private final ScriptExtensionConverter scriptExtensionConverter;
-	private ServiceHealthStatusMapper serviceHealthStatusMapper;
-	private ServiceMapper serviceMapper;
 	private ServerMapper serverMapper;
 	private final HttpService httpService;
 	private final AlertConfigurationService alertConfigurationService;
@@ -136,17 +129,6 @@ public class ManageServicesImpl implements ManageServices {
 	}
 
 	@Autowired
-	public void setServiceHealthStatusMapper(ServiceHealthStatusMapper serviceHealthStatusMapper) {
-		this.serviceHealthStatusMapper = serviceHealthStatusMapper;
-
-	}
-
-	@Autowired
-	public void setServiceMapper(ServiceMapper serviceMapper) {
-		this.serviceMapper = serviceMapper;
-	}
-
-	@Autowired
 	public void setServerMapper(ServerMapper serverMapper) {
 		this.serverMapper = serverMapper;
 	}
@@ -182,7 +164,6 @@ public class ManageServicesImpl implements ManageServices {
 		ServerResponseDto server = getServer(serverId);
 		ServiceResponseDto service = serviceService.findServiceById(serviceId)
 				.orElseThrow(() -> new ServiceOperationException("Service not found"));
-		ServiceHealthStatusResponseDto serviceHealthStatus = getOrCreateHealthStatus(service);
 
 		log.info("Server: {}", server);
 
@@ -192,7 +173,7 @@ public class ManageServicesImpl implements ManageServices {
 		}
 		if (isServiceRunning(serverId, service.serviceName())) {
 			log.info("Service {} is already running on server {}", service.serviceName(), server.hostname());
-			updateServiceHealthStatus(serviceHealthStatus, "UP", "startServiceCheck");
+			serviceHealthStatusService.recordLifecycleStatus(serverId, serviceId, HealthCheckStatus.UP, "startServiceCheck");
 			return "Service is already running";
 		}
 		log.info("Service : {}", service);
@@ -200,7 +181,7 @@ public class ManageServicesImpl implements ManageServices {
 		log.info("Command: {}", command);
 		String response = sshCommandService.execute(server, command);
 		if (isServiceRunning(serverId, service.serviceName())) {
-			updateServiceHealthStatus(serviceHealthStatus, "UP", "startService");
+			serviceHealthStatusService.recordLifecycleStatus(serverId, serviceId, HealthCheckStatus.UP, "startService");
 		}
 
 		log.info("Service {} started successfully for Server ID {}. Response: {}", service.serviceName(), serverId,
@@ -217,8 +198,6 @@ public class ManageServicesImpl implements ManageServices {
 		ServiceResponseDto service = serviceService.findServiceById(serviceId)
 				.orElseThrow(() -> new ServiceOperationException("Service not found"));
 
-		ServiceHealthStatusResponseDto serviceHealthStatus = getOrCreateHealthStatus(service);
-
 		if (!server.status().equals(ServerStatus.ONLINE.toString())) {
 			log.info("Server {} is OFFLINE", server.hostname());
 			return "Server is OFFLINE";
@@ -228,7 +207,8 @@ public class ManageServicesImpl implements ManageServices {
 		log.info("Command: {}", command);
 		String response = sshCommandService.execute(server, command);
 		boolean serviceRunning = isServiceRunning(serverId, service.serviceName());
-		updateServiceHealthStatus(serviceHealthStatus, serviceRunning ? "UP" : "DOWN", "stopServiceCheck");
+		serviceHealthStatusService.recordLifecycleStatus(serverId, serviceId,
+				serviceRunning ? HealthCheckStatus.UP : HealthCheckStatus.DOWN, "stopServiceCheck");
 		if (serviceRunning) {
 			log.warn("Service {} is still running on server {} after stop command", service.serviceName(),
 					server.hostname());
@@ -283,19 +263,6 @@ public class ManageServicesImpl implements ManageServices {
 		String scriptName1 = script.scriptName();
 		ScriptExtension scriptExtension = scriptExtensionConverter.toEnum(script.scriptExtension());
 		return String.format("%s/%s%s", scriptsDir, scriptName1, scriptExtension.getExtension());
-	}
-
-	private void updateServiceHealthStatus(ServiceHealthStatusResponseDto serviceHealthStatus, String status,
-			String lastUpdateSource) throws ServiceHealthStatusOperationException {
-		ServiceHealthStatus serviceHealthStatusEntity = serviceHealthStatusMapper.toEntity(serviceHealthStatus);
-		ServiceRequestDto serviceRequestDto = serviceMapper.reqToDto(serviceHealthStatusEntity.getService());
-
-		ServiceHealthStatusRequestDto serviceHealthStatusRequestDto = new ServiceHealthStatusRequestDto(
-				serviceHealthStatus.id(), serviceRequestDto, status, LocalDateTime.now(), null, null,
-				serviceHealthStatus.createdDttm(), LocalDateTime.now(), serviceHealthStatus.createdSource(),
-				lastUpdateSource);
-
-		serviceHealthStatusService.updateServiceHealthStatus(serviceHealthStatus.id(), serviceHealthStatusRequestDto);
 	}
 
 	private ServerResponseDto getServer(Integer serverId) throws ServerOperationException {
@@ -439,23 +406,10 @@ public class ManageServicesImpl implements ManageServices {
 			ExecutionException {
 		ServerResponseDto server = getServer(serverId);
 		for (ServiceResponseDto service : Optional.ofNullable(server.services()).orElse(Set.of())) {
-			ServiceHealthStatusResponseDto healthStatus = getOrCreateHealthStatus(service);
-			updateServiceHealthStatus(healthStatus, status, lastUpdatedSource);
+			serviceHealthStatusService.recordLifecycleStatus(serverId, service.id(),
+					HealthCheckStatus.valueOf(status), lastUpdatedSource);
 		}
 		log.info("Updated health status to {} for services on server {}", status, serverId);
-	}
-
-	private ServiceHealthStatusResponseDto getOrCreateHealthStatus(ServiceResponseDto service)
-			throws ServiceHealthStatusOperationException {
-		Optional<ServiceHealthStatusResponseDto> existing = serviceHealthStatusService
-				.findServiceHealthStatusByServiceId(service.id());
-		if (existing.isPresent()) {
-			return existing.get();
-		}
-		ServiceRequestDto serviceRequest = serviceMapper.reqToDto(serviceMapper.toEntity(service));
-		return serviceHealthStatusService.createServiceHealthStatus(new ServiceHealthStatusRequestDto(
-				null, serviceRequest, "UNKNOWN", LocalDateTime.now(), null, null, null, LocalDateTime.now(),
-				"SERVICE_MANAGEMENT", "SERVICE_MANAGEMENT"));
 	}
 
 	// Issue #30: Tiered health evaluation (Tier 1: HTTP/Actuator URL, Tier 2: Host process/systemd probe) [Author: Ravindra Singh Pawar / Antigravity]
